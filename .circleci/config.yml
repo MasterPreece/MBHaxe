@@ -265,9 +265,10 @@ jobs:
               echo 'ENABLE_PREVIEWS = NO'
             } > ios/Config/Local.xcconfig
 
-            # --- hlc entry point (hashlink's hlc_main.c already renames main()
-            #     to hl_unused_hlc_main, which main.m calls) ---
+            # --- hlc entry point: rename main() -> hl_unused_hlc_main so it
+            #     doesn't clash with main.m's main(), which calls it ---
             cp "$DEPS/hashlink/src/hlc_main.c" ios/native/hlc_ios_main.c
+            sed -i '' 's/int main(/int hl_unused_hlc_main(/' ios/native/hlc_ios_main.c
             sed -i '' 's#<hlc_main.c>#"hlc_ios_main.c"#' ios/native/marblegame.c
 
             # --- generate + build the Xcode project (unsigned) ---
