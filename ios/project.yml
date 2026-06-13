@@ -36,6 +36,8 @@ targets:
     info:
       path: MBHaxeIOS/Info.plist
       properties:
+        CFBundleShortVersionString: "1.2.5"
+        CFBundleVersion: "1"
         UILaunchStoryboardName: LaunchScreen
         UIRequiresFullScreen: true
         UIStatusBarHidden: true
