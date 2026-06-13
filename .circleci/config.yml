@@ -35,6 +35,8 @@ jobs:
       - checkout:
           path: ~/MBHaxe
 
+      - macos/install-rosetta
+
       - run:
           name: Install brew dependencies
           command: |
