@@ -76,7 +76,7 @@ class MPPreGameDlg extends GuiControl {
 			for (id => client in Net.clientIdMap) {
 				client.state = GAME;
 			}
-			if (Settings.serverSettings.forceSpectators) {
+			if (Settings.serverSettings.forceSpectators && !MPPlayMissionGui.royaleMode) {
 				for (id => client in Net.clientIdMap) {
 					client.spectator = true; // Make them spectator
 				}
@@ -125,6 +125,8 @@ class MPPreGameDlg extends GuiControl {
 			NetCommands.toggleSpectate(Net.isHost ? 0 : Net.clientId);
 			updatePlayerList();
 		}
+		if (MPPlayMissionGui.royaleMode && (Net.isHost ? Net.hostSpectate : Net.clientSpectate))
+			spectateBtn.disabled = true;
 		dialogImg.addChild(spectateBtn);
 
 		var serverTitle = new GuiText(markerFelt24);
@@ -311,9 +313,11 @@ class MPPreGameDlg extends GuiControl {
 		// Make everyone un-lobby ready (again!)
 		for (c in Net.clients) {
 			c.lobbyReady = false;
-			c.spectator = false;
+			if (!MPPlayMissionGui.royaleMode)
+				c.spectator = false;
 		}
-		Net.hostSpectate = false;
+		if (!MPPlayMissionGui.royaleMode)
+			Net.hostSpectate = false;
 		Net.lobbyClientReady = false;
 		Net.lobbyHostReady = false;
 		if (Net.isHost) {

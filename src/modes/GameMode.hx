@@ -39,6 +39,12 @@ class GameModeFactory {
 			if (mode.toLowerCase() == "hunt") {
 				return new HuntMode(level);
 			}
+			if (mode.toLowerCase() == "race" || mode.toLowerCase() == "royale") {
+				return new RaceRoyaleMode(level);
+			}
+		}
+		if (level.isMultiplayer) {
+			return new RaceRoyaleMode(level);
 		}
 		return new NullMode(level);
 	}

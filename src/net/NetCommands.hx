@@ -5,11 +5,13 @@ import gui.MessageBoxOkDlg;
 import gui.JoinServerGui;
 import gui.MPExitGameDlg;
 import gui.MPEndGameGui;
+import gui.MPRaceResultsGui;
 import gui.MPPreGameDlg;
 import gui.MPPlayMissionGui;
 import net.ClientConnection.NetPlatform;
 import gui.EndGameGui;
 import modes.HuntMode;
+import modes.RaceRoyaleMode;
 import net.ClientConnection.GameplayState;
 import net.Net.NetPacketType;
 import src.MarbleGame;
@@ -32,6 +34,24 @@ class NetCommands {
 			MPPlayMissionGui.currentSelectionStatic = i;
 			MPPlayMissionGui.setLevelFn(category, i);
 		}
+	}
+
+	@:rpc(server) public static function setLobbyRoyaleMode(enabled:Bool) {
+		MPPlayMissionGui.royaleMode = enabled;
+		if (Net.isHost) {
+			RaceRoyaleMode.resetTournament();
+			var b = Net.sendPlayerInfosBytes();
+			for (client in Net.clients)
+				client.sendBytes(b);
+		}
+		if (MPPlayMissionGui.setModeFn != null)
+			MPPlayMissionGui.setModeFn(enabled);
+	}
+
+	@:rpc(server) public static function syncLobbyRoyaleMode(enabled:Bool) {
+		MPPlayMissionGui.royaleMode = enabled;
+		if (!Net.isHost && MPPlayMissionGui.setModeFn != null)
+			MPPlayMissionGui.setModeFn(enabled);
 	}
 
 	// @:rpc(server) public static function setLobbyCustLevelName(str:String) {
@@ -67,14 +87,8 @@ class NetCommands {
 	@:rpc(server) public static function playLevelMidJoin(category:String, levelIndex:Int) {
 		if (Net.isClient) {
 			MissionList.buildMissionList();
-			if (category == "custom") {
-				var curMission = Marbleland.multiplayerMissions[levelIndex];
-				MarbleGame.instance.playMission(curMission, true);
-			} else {
-				var difficultyMissions = MissionList.missionList['multiplayer'][category];
-				var curMission = difficultyMissions[levelIndex];
-				MarbleGame.instance.playMission(curMission, true);
-			}
+			var curMission = MPPlayMissionGui.getSelectedMission(category, levelIndex);
+			MarbleGame.instance.playMission(curMission, true);
 			@:privateAccess MarbleGame.instance.world._skipPreGame = true;
 		}
 	}
@@ -111,6 +125,8 @@ class NetCommands {
 				Net.clientIdMap[clientId].toggleLobbyReady();
 			var allReady = true;
 			for (id => client in Net.clientIdMap) {
+				if (client.spectator)
+					continue;
 				if (!client.lobbyReady) {
 					allReady = false;
 					break;
@@ -178,7 +194,7 @@ class NetCommands {
 				}
 				Net.clientIdMap[clientId].ready();
 
-				if (Settings.serverSettings.forceSpectators) {
+				if (Settings.serverSettings.forceSpectators && !MPPlayMissionGui.royaleMode) {
 					Net.clientIdMap[clientId].spectator = true;
 					var b = Net.sendPlayerInfosBytes();
 					for (cc in Net.clients) {
@@ -255,8 +271,10 @@ class NetCommands {
 			if (MarbleGame.instance.paused) {
 				MarbleGame.instance.handlePauseGame(); // Unpause
 			}
-			var huntMode:HuntMode = cast MarbleGame.instance.world.gameMode;
-			huntMode.onTimeExpire();
+			if ((MarbleGame.instance.world.gameMode is HuntMode)) {
+				var huntMode:HuntMode = cast MarbleGame.instance.world.gameMode;
+				huntMode.onTimeExpire();
+			}
 		}
 		if (Net.isHost) {
 			Net.serverInfo.state = "WAITING";
@@ -416,6 +434,20 @@ class NetCommands {
 		}
 	}
 
+	@:rpc(client) public static function finishRace(clientId:Int, finishClock:Float) {
+		if (Net.isHost && MarbleGame.instance.world != null && (MarbleGame.instance.world.gameMode is RaceRoyaleMode)) {
+			var mode:RaceRoyaleMode = cast MarbleGame.instance.world.gameMode;
+			var name = Net.clientIdMap.exists(clientId) ? Net.clientIdMap[clientId].getName() : 'Player ${clientId}';
+			mode.recordFinish(clientId, name, finishClock);
+		}
+	}
+
+	@:rpc(server) public static function showRaceResults(roundNumber:Int, championName:String) {
+		if (MarbleGame.canvas.children.length == 0 || !(MarbleGame.canvas.children[MarbleGame.canvas.children.length - 1] is MPRaceResultsGui)) {
+			MarbleGame.canvas.pushDialog(new MPRaceResultsGui(roundNumber, championName));
+		}
+	}
+
 	@:rpc(server) public static function sendServerChatMessage(msg:String) {
 		if (MarbleGame.instance.world != null) {
 			if (MarbleGame.instance.world._ready) {
@@ -430,7 +462,7 @@ class NetCommands {
 	}
 
 	@:rpc(server) public static function setCompetitiveTimerStartTicks(ticks:Int) {
-		if (MarbleGame.instance.world != null) {
+		if (MarbleGame.instance.world != null && (MarbleGame.instance.world.gameMode is HuntMode)) {
 			var huntMode = cast(MarbleGame.instance.world.gameMode, HuntMode);
 			huntMode.setCompetitiveTimerStartTicks(ticks);
 		}

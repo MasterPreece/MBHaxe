@@ -23,10 +23,12 @@ import haxe.ds.Option;
 class MPPlayMissionGui extends GuiImage {
 	static var currentSelectionStatic:Int = -1;
 	static var currentCategoryStatic:String = "beginner";
+	public static var royaleMode:Bool = false;
 
 	public static var allChats:Array<String> = [];
 
 	static var setLevelFn:(String, Int) -> Void;
+	public static var setModeFn:Bool->Void;
 	static var playSelectedLevel:(String, Int) -> Void;
 	static var setLevelStr:String->Void;
 
@@ -166,7 +168,7 @@ class MPPlayMissionGui extends GuiImage {
 			MarbleGame.canvas.pushDialog(new MPSearchGui(currentCategory == "custom"));
 		}
 		window.addChild(searchBtn);
-		if (Net.isClient)
+		if (Net.isClient || royaleMode)
 			searchBtn.disabled = true;
 
 		var kickBtn = new GuiButton(loadButtonImagesExt("data/ui/mp/play/kick"));
@@ -233,6 +235,18 @@ class MPPlayMissionGui extends GuiImage {
 			difficultySelector.disabled = true;
 		window.addChild(difficultySelector);
 
+		var modeBtn = new GuiButtonText(loadButtonImages("data/ui/mp/play/difficultysel"), markerFelt18);
+		modeBtn.position = new Vector(366, 54);
+		modeBtn.ratio = -1 / 16;
+		modeBtn.setExtent(new Vector(104, 31));
+		modeBtn.txtCtrl.text.text = royaleMode ? "Royale" : "Hunt";
+		modeBtn.pressedAction = (e) -> {
+			NetCommands.setLobbyRoyaleMode(!royaleMode);
+		}
+		if (Net.isClient)
+			modeBtn.disabled = true;
+		window.addChild(modeBtn);
+
 		var difficultyCloseButton = new GuiButton(loadButtonImages("data/ui/mp/play/difficultymenu"));
 		difficultyCloseButton.position = new Vector(129, 61);
 		difficultyCloseButton.extent = new Vector(268, 193);
@@ -240,7 +254,9 @@ class MPPlayMissionGui extends GuiImage {
 
 		var catFuncBuilder = (cat:String) -> {
 			return () -> {
-				currentList = MissionList.missionList["multiplayer"][cat];
+				if (royaleMode && cat == "custom")
+					return;
+				currentList = getMissionList(cat);
 				currentCategory = cat;
 				setCategoryFunc(cat);
 			}
@@ -478,10 +494,9 @@ class MPPlayMissionGui extends GuiImage {
 		}
 
 		setCategoryFunc = function(category:String, ?sort:String = null, ?doRender:Bool = true) {
-			if (category == "custom") {
-				currentList = Marbleland.multiplayerMissions;
-			} else
-				currentList = MissionList.missionList["multiplayer"][category];
+			if (royaleMode && category == "custom")
+				category = "beginner";
+			currentList = getMissionList(category);
 
 			@:privateAccess difficultySelector.anim.frames = loadButtonImagesExt('data/ui/mp/play/difficulty_${category}');
 
@@ -629,17 +644,8 @@ class MPPlayMissionGui extends GuiImage {
 		}
 
 		playSelectedLevel = (cat:String, index:Int) -> {
-			// if (custSelected) {
-			// 	NetCommands.playCustomLevel(MPCustoms.missionList[custSelectedIdx].path);
-			// } else {
-			if (cat == "custom") {
-				var curMission = Marbleland.multiplayerMissions[index]; //  mission[index];
-				MarbleGame.instance.playMission(curMission, true);
-			} else {
-				var curMission = MissionList.missionList["multiplayer"][cat][index]; //  mission[index];
-				MarbleGame.instance.playMission(curMission, true);
-			}
-			// }
+			var curMission = getSelectedMission(cat, index);
+			MarbleGame.instance.playMission(curMission, true);
 		}
 
 		setLevelFn = (cat:String, index:Int) -> {
@@ -650,7 +656,20 @@ class MPPlayMissionGui extends GuiImage {
 			setSelectedFunc(index);
 		}
 
-		currentList = MissionList.missionList["multiplayer"]["beginner"];
+		setModeFn = (enabled:Bool) -> {
+			royaleMode = enabled;
+			modeBtn.txtCtrl.text.text = royaleMode ? "Royale" : "Hunt";
+			searchBtn.disabled = Net.isClient || royaleMode;
+			if (currentCategory == "custom" && royaleMode)
+				currentCategory = "beginner";
+			currentList = getMissionList(currentCategory);
+			setSelectedFunc(0);
+			if (Net.isHost)
+				NetCommands.setLobbyLevelIndex(currentCategory, 0);
+			updateLobbyNames();
+		}
+
+		currentList = getMissionList("beginner");
 
 		// setCategoryFunc(currentCategoryStatic, null, false);
 		if (Net.isHost) {
@@ -697,14 +716,16 @@ class MPPlayMissionGui extends GuiImage {
 			playerListArr.push({
 				name: Settings.highscoreName,
 				platform: Net.getPlatform(),
-				ready: Net.lobbyHostReady
+				ready: Net.lobbyHostReady,
+				spectator: Net.hostSpectate
 			});
 		}
 		if (Net.isClient) {
 			playerListArr.push({
 				name: Settings.highscoreName,
 				platform: Net.getPlatform(),
-				ready: Net.lobbyClientReady
+				ready: Net.lobbyClientReady,
+				spectator: Net.clientSpectate
 			});
 		}
 		if (Net.clientIdMap != null) {
@@ -712,13 +733,14 @@ class MPPlayMissionGui extends GuiImage {
 				playerListArr.push({
 					name: v.name,
 					platform: v.platform,
-					ready: v.lobbyReady
+					ready: v.lobbyReady,
+					spectator: v.spectator
 				});
 			}
 		}
 
 		var playerListCompiled = playerListArr.map(player ->
-			'<img src="${platformToString(player.platform)}"></img><font color="#FFFFFF">${StringTools.htmlEscape(player.name)}<offset value="${220 * Settings.uiScale}">${player.ready ? "Ready" : ""}</offset></font>');
+			'<img src="${platformToString(player.platform)}"></img><font color="#FFFFFF">${StringTools.htmlEscape(player.name)}<offset value="${190 * Settings.uiScale}">${player.spectator ? "Out" : (player.ready ? "Ready" : "")}</offset></font>');
 		playerListCtrl.setTexts(playerListCompiled);
 
 		// if (!showingCustoms)
@@ -744,5 +766,23 @@ class MPPlayMissionGui extends GuiImage {
 		this.chatBox.text.text = StringTools.replace(joined, '#F29515', '#000000');
 		this.chatScroll.setScrollMax(chatBox.text.textHeight);
 		this.chatScroll.updateScrollVisual();
+	}
+
+	static function getMissionList(category:String) {
+		if (royaleMode && category != "custom") {
+			return MissionList.missionList["platinum"][category];
+		}
+		if (category == "custom")
+			return Marbleland.multiplayerMissions;
+		return MissionList.missionList["multiplayer"][category];
+	}
+
+	public static function getSelectedMission(category:String, index:Int) {
+		var list = getMissionList(category);
+		if (index < 0)
+			index = 0;
+		if (index > list.length - 1)
+			index = list.length - 1;
+		return list[index];
 	}
 }

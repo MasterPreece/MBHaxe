@@ -33,6 +33,7 @@ import net.ClientConnection;
 import net.ClientConnection.GameConnection;
 import modes.GameMode;
 import modes.GameMode.GameModeFactory;
+import modes.RaceRoyaleMode;
 import rewind.RewindManager;
 import Macros.MarbleWorldMacros;
 import shapes.PushButton;
@@ -941,9 +942,10 @@ class MarbleWorld extends Scheduler {
 					this.playGui.setCenterText('go');
 					this.playGui.doStateChangeSound('go');
 
-					var huntMode = cast(this.gameMode, HuntMode);
-
-					huntMode.freeSpawns();
+					if ((this.gameMode is HuntMode)) {
+						var huntMode = cast(this.gameMode, HuntMode);
+						huntMode.freeSpawns();
+					}
 				}
 			}
 			if (this.multiplayerStarted) {
@@ -1302,7 +1304,8 @@ class MarbleWorld extends Scheduler {
 				// sky.follow = marble;
 				sky.follow = marble.camera;
 				this.collisionWorld.addMovingEntity(marble.collider);
-				this.collisionWorld.addMarbleEntity(marble.collider);
+				if (!(this.isMultiplayer && (this.gameMode is RaceRoyaleMode)))
+					this.collisionWorld.addMarbleEntity(marble.collider);
 				this.scene.addChild(marble);
 				onFinish();
 			});
@@ -1311,7 +1314,8 @@ class MarbleWorld extends Scheduler {
 				this.marbles.push(marble);
 				marble.collisionWorld = this.collisionWorld;
 				this.collisionWorld.addMovingEntity(marble.collider);
-				this.collisionWorld.addMarbleEntity(marble.collider);
+				if (!(this.isMultiplayer && (this.gameMode is RaceRoyaleMode)))
+					this.collisionWorld.addMarbleEntity(marble.collider);
 				this.scene.addChild(marble);
 				if (client != null)
 					clientMarbles.set(client, marble);
@@ -1407,17 +1411,19 @@ class MarbleWorld extends Scheduler {
 		bs.writeByte(GemSpawn);
 		var packet = new GemSpawnPacket();
 
-		var hunt = cast(this.gameMode, HuntMode);
-		if (@:privateAccess hunt.activeGemSpawnGroup != null) {
-			var activeGemIds = [];
-			for (gemId in @:privateAccess hunt.activeGemSpawnGroup) {
-				if (@:privateAccess hunt.gemSpawnPoints[gemId].gem != null && @:privateAccess !hunt.gemSpawnPoints[gemId].gem.pickedUp) {
-					activeGemIds.push(gemId);
+		if ((this.gameMode is HuntMode)) {
+			var hunt = cast(this.gameMode, HuntMode);
+			if (@:privateAccess hunt.activeGemSpawnGroup != null) {
+				var activeGemIds = [];
+				for (gemId in @:privateAccess hunt.activeGemSpawnGroup) {
+					if (@:privateAccess hunt.gemSpawnPoints[gemId].gem != null && @:privateAccess !hunt.gemSpawnPoints[gemId].gem.pickedUp) {
+						activeGemIds.push(gemId);
+					}
 				}
+				packet.gemIds = activeGemIds;
+				packet.serialize(bs);
+				packets.push(bs.getBytes());
 			}
-			packet.gemIds = activeGemIds;
-			packet.serialize(bs);
-			packets.push(bs.getBytes());
 		}
 
 		// Marble states
@@ -1600,12 +1606,14 @@ class MarbleWorld extends Scheduler {
 			t.update(advanceTimeState);
 		}
 
-		var huntMode:HuntMode = cast this.gameMode;
-		if (@:privateAccess huntMode.activeGemSpawnGroup != null) {
-			for (activeGem in @:privateAccess huntMode.activeGemSpawnGroup) {
-				var g = @:privateAccess huntMode.gemSpawnPoints[activeGem].gem;
-				if (g != null && g.pickUpClient != -1 && marbleNeedsPrediction & (1 << g.pickUpClient) > 0)
-					huntMode.setGemHiddenStatus(activeGem, gemPredictions.getState(activeGem));
+		if ((this.gameMode is HuntMode)) {
+			var huntMode:HuntMode = cast this.gameMode;
+			if (@:privateAccess huntMode.activeGemSpawnGroup != null) {
+				for (activeGem in @:privateAccess huntMode.activeGemSpawnGroup) {
+					var g = @:privateAccess huntMode.gemSpawnPoints[activeGem].gem;
+					if (g != null && g.pickUpClient != -1 && marbleNeedsPrediction & (1 << g.pickUpClient) > 0)
+						huntMode.setGemHiddenStatus(activeGem, gemPredictions.getState(activeGem));
+				}
 			}
 		}
 		//	}
@@ -1711,7 +1719,7 @@ class MarbleWorld extends Scheduler {
 	}
 
 	public function spawnHuntGemsClientSide(gemIds:Array<Int>, expireds:Array<Bool>) {
-		if (this.isMultiplayer && Net.isClient) {
+		if (this.isMultiplayer && Net.isClient && (this.gameMode is HuntMode)) {
 			var huntMode:HuntMode = cast this.gameMode;
 			huntMode.setActiveSpawnSphere(gemIds, expireds);
 			// radar.blink();
@@ -2404,6 +2412,10 @@ class MarbleWorld extends Scheduler {
 			this.finishYaw = this.marble.camera.CameraYaw;
 			this.finishPitch = this.marble.camera.CameraPitch;
 			displayAlert("Congratulations! You've finished!");
+			if (this.isMultiplayer && (this.gameMode is RaceRoyaleMode)) {
+				var raceMode:RaceRoyaleMode = cast this.gameMode;
+				raceMode.onLocalFinish();
+			}
 			if (!Settings.levelStatistics.exists(mission.path)) {
 				Settings.levelStatistics.set(mission.path, {
 					oobs: 0,
@@ -2413,7 +2425,7 @@ class MarbleWorld extends Scheduler {
 			}
 			Analytics.trackLevelScore(mission.title, mission.path, Std.int(finishTime.gameplayClock * 1000), Settings.levelStatistics[mission.path].oobs,
 				Settings.levelStatistics[mission.path].respawns, Settings.optionsSettings.rewindEnabled);
-			if (!this.isWatching)
+			if (!this.isWatching && !(this.isMultiplayer && (this.gameMode is RaceRoyaleMode)))
 				this.schedule(this.timeState.currentAttemptTime + 2, () -> cast showFinishScreen());
 			// Stop the ongoing sounds
 			if (timeTravelSound != null) {

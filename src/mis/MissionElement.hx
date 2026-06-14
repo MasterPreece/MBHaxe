@@ -72,6 +72,7 @@ class MissionElementScriptObject extends MissionElementBase {
 	var yellowspawnchance:String;
 	var bluespawnchance:String;
 	var platinumspawnchance:String;
+	var royalequalifiers:String;
 
 	public function new() {
 		_type = MissionElementType.ScriptObject;
